@@ -4,6 +4,7 @@ namespace App\Livewire\Admin\Cuotas;
 
 use App\Models\Contrato;
 use App\Models\Cuota;
+use App\Models\Fraccionamiento;
 use App\Models\Pago;
 use App\Models\Propietario;
 use App\Models\Recibo;
@@ -23,6 +24,8 @@ class Index extends Component
     public string $q = '';
 
     public ?int $propietario_id = null;
+
+    public ?int $fraccionamiento_id = null;
 
     public string $estatus = 'todas';
 
@@ -54,6 +57,7 @@ class Index extends Component
     protected $queryString = [
         'q' => ['except' => ''],
         'propietario_id' => ['except' => null],
+        'fraccionamiento_id' => ['except' => null],
         'estatus' => ['except' => 'todas'],
         'mes' => ['except' => null],
         'desde' => ['except' => null],
@@ -74,10 +78,28 @@ class Index extends Component
     public function updating($name, $value): void
     {
         if (in_array($name, [
-            'q', 'propietario_id', 'estatus', 'mes', 'desde', 'hasta', 'tipo_contrato', 'tipo_servicio_id',
+            'q', 'propietario_id', 'fraccionamiento_id', 'estatus', 'mes', 'desde', 'hasta', 'tipo_contrato', 'tipo_servicio_id',
         ], true)) {
             $this->cuotasSeleccionadas = [];
             $this->resetPage();
+        }
+    }
+
+    /**
+     * Si la finca elegida no es del nuevo propietario, se suelta: si no, la
+     * lista saldría vacía sin que se vea por qué.
+     */
+    public function updatedPropietarioId(): void
+    {
+        if (
+            $this->fraccionamiento_id &&
+            $this->propietario_id &&
+            ! Fraccionamiento::query()
+                ->whereKey($this->fraccionamiento_id)
+                ->where('propietario_id', $this->propietario_id)
+                ->exists()
+        ) {
+            $this->fraccionamiento_id = null;
         }
     }
 
@@ -542,6 +564,7 @@ class Index extends Component
         $this->reset([
             'q',
             'propietario_id',
+            'fraccionamiento_id',
             'estatus',
             'mes',
             'desde',
@@ -581,6 +604,12 @@ class Index extends Component
             ->when($this->propietario_id, function ($qq) {
                 $qq->whereHas('contrato.lote.fraccionamiento', function ($f) {
                     $f->where('propietario_id', $this->propietario_id);
+                });
+            })
+
+            ->when($this->fraccionamiento_id, function ($qq) {
+                $qq->whereHas('contrato.lote', function ($l) {
+                    $l->where('fraccionamiento_id', $this->fraccionamiento_id);
                 });
             })
 
@@ -669,6 +698,11 @@ class Index extends Component
 
         $propietarios = Propietario::orderBy('nombre')->get();
 
+        $fraccionamientos = Fraccionamiento::query()
+            ->when($this->propietario_id, fn ($f) => $f->where('propietario_id', $this->propietario_id))
+            ->orderBy('nombre')
+            ->get(['id', 'nombre']);
+
         $tiposServicio = TipoCobro::query()
             ->where('activa', 1)
             ->where('categoria', 'servicio')
@@ -679,6 +713,7 @@ class Index extends Component
             'cuotas',
             'cuotasImprimiblesIds',
             'propietarios',
+            'fraccionamientos',
             'tiposServicio'
         ))
             ->layout('layouts.app');

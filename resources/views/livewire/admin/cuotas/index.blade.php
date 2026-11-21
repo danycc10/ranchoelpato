@@ -41,6 +41,13 @@
             @endforeach
         </select>
 
+        <select class="w-full rounded-xl border p-2" wire:model.live="fraccionamiento_id">
+            <option value="">Todas las fincas</option>
+            @foreach(($fraccionamientos ?? []) as $f)
+                <option value="{{ $f->id }}">{{ $f->nombre }}</option>
+            @endforeach
+        </select>
+
         <select class="w-full rounded-xl border p-2" wire:model.live="estatus">
             <option value="todas">Todas</option>
             <option value="pendientes">Pendientes</option>
