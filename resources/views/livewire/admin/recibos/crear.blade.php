@@ -435,7 +435,7 @@
                 <div class="sm:col-span-2">
                     <label class="text-xs text-gray-500">Contrato</label>
                     <select class="w-full rounded-xl border p-2" wire:model.live="contrato_id">
-                        <option value="">(Opcional)</option>
+                        <option value="">Selecciona…</option>
                         @foreach($contratosOptions as $id => $label)
                         <option value="{{ $id }}">{{ $label }}</option>
                         @endforeach
