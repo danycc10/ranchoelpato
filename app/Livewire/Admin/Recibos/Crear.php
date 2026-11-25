@@ -206,6 +206,12 @@ class Crear extends Component
 
     public ?string $recargoEvidenciaPreviewUrl = null;
 
+    /**
+     * El recargo vino en la misma transferencia o depósito que el pago: su
+     * recibo apunta al mismo archivo en vez de subirlo otra vez.
+     */
+    public bool $recargo_misma_evidencia = false;
+
     public function mount(): void
     {
         $this->fecha = now()->toDateString();
@@ -1747,15 +1753,26 @@ class Crear extends Component
         return app(ReciboPagoNormalizer::class)->metodoDesdeFormaPago($formaPagoId);
     }
 
+    /**
+     * Guarda los pagos del recibo con su evidencia.
+     *
+     * Un pago puede traer `evidencia_guardada` (lo que devolvió otro recibo)
+     * para apuntar al mismo archivo sin volver a subirlo. Devuelve la primera
+     * evidencia que quedó guardada.
+     *
+     * @return array{path: string, disk: ?string, mime: ?string, size: ?int}|null
+     */
     protected function crearDetallesPagoRecibo(
         Recibo $recibo,
         array $pagos,
         ImageUploadService $imageUploadService
-    ): void {
-        foreach ($pagos as $index => $pago) {
-            $evidenciaData = null;
+    ): ?array {
+        $primeraEvidencia = null;
 
-            if (! empty($pago['evidencia'])) {
+        foreach ($pagos as $index => $pago) {
+            $evidenciaData = $pago['evidencia_guardada'] ?? null;
+
+            if (! $evidenciaData && ! empty($pago['evidencia'])) {
                 $evidenciaData = $imageUploadService->saveOptimized(
                     file: $pago['evidencia'],
                     folder: 'recibos/evidencias',
@@ -1781,7 +1798,32 @@ class Crear extends Component
                 'orden' => (int) ($pago['orden'] ?? ($index + 1)),
                 'capturado_por_user_id' => auth()->id(),
             ]);
+
+            if (! $primeraEvidencia && ! empty($evidenciaData['path'])) {
+                $primeraEvidencia = [
+                    'path' => $evidenciaData['path'],
+                    'disk' => $evidenciaData['disk'] ?? null,
+                    'mime' => $evidenciaData['mime'] ?? null,
+                    'size' => $evidenciaData['size'] ?? null,
+                ];
+            }
         }
+
+        return $primeraEvidencia;
+    }
+
+    /** Si algún pago del recibo principal trae archivo de evidencia. */
+    public function getPagoPrincipalTieneEvidenciaProperty(): bool
+    {
+        return collect($this->pagos ?? [])->contains(
+            fn ($pago) => ! ($pago['sin_evidencia'] ?? false) && ! empty($pago['evidencia'])
+        );
+    }
+
+    /** Se reusa la evidencia del pago solo cuando de verdad se pide una para el recargo. */
+    protected function recargoUsaMismaEvidencia(): bool
+    {
+        return $this->recargo_misma_evidencia && $this->mostrarCampoEvidenciaRecargo;
     }
 
     protected function rules(): array
@@ -2066,6 +2108,13 @@ class Crear extends Component
 
         $pagosPrincipales = $this->normalizarPagosPrincipales($montoEsperadoPagos);
 
+        if ($this->recargoUsaMismaEvidencia() && ! $this->pagoPrincipalTieneEvidencia) {
+            $this->detenerCon(
+                'recargo_evidencia',
+                'El pago no tiene evidencia que reusar: súbela en el pago o desmarca "Usar la misma evidencia del pago".'
+            );
+        }
+
         if ($this->tipoCobroEsRecargo($this->tipos_cobro_id) && empty($this->cuotaIds)) {
             $this->detenerCon('cuotaIds', 'Debes seleccionar al menos una cuota para generar recargos.');
         }
@@ -2284,6 +2333,9 @@ class Crear extends Component
             $cuotasConPrincipal = collect($datosCuotas)->filter(fn ($d) => $d['principal'] > 0)->values();
             $cuotasConRecargo = collect($datosCuotas)->filter(fn ($d) => $d['recargo'] > 0)->values();
 
+            // Lo que se guardó como evidencia del pago, por si el recargo la reusa.
+            $evidenciaPrincipal = null;
+
             if ($totalPrincipal > 0) {
                 // Las cuotas vienen ordenadas por vencimiento: la primera es el ancla.
                 $ancla = $cuotasConPrincipal->first();
@@ -2328,7 +2380,7 @@ class Crear extends Component
                     'evidencia_size' => null,
                 ]);
 
-                $this->crearDetallesPagoRecibo($recibo, $pagosPrincipales, $imageUploadService);
+                $evidenciaPrincipal = $this->crearDetallesPagoRecibo($recibo, $pagosPrincipales, $imageUploadService);
 
                 $recibosParaEnviar[] = $recibo->id;
                 $recibosParaImprimir[] = $recibo->id;
@@ -2443,9 +2495,21 @@ class Crear extends Component
                         : ($this->recargo_cuentas_bancarias_id ?? $this->cuentas_bancarias_id),
                     'monto' => $totalRecargo,
                     'referencia' => $this->recargo_referencia,
-                    'evidencia' => $this->mostrarCampoEvidenciaRecargo ? $this->recargo_evidencia : null,
+                    'evidencia' => $this->mostrarCampoEvidenciaRecargo && ! $this->recargoUsaMismaEvidencia()
+                        ? $this->recargo_evidencia
+                        : null,
                     'orden' => 1,
                 ]];
+
+                // Misma transferencia: el recibo del recargo apunta al archivo
+                // del pago. Si el principal no se guardó (solo se cobra el
+                // recargo), el archivo del pago se sube una sola vez aquí.
+                if ($this->recargoUsaMismaEvidencia()) {
+                    $pagosRecargo[0]['evidencia_guardada'] = $evidenciaPrincipal;
+                    $pagosRecargo[0]['evidencia'] = $evidenciaPrincipal
+                        ? null
+                        : collect($pagosPrincipales)->pluck('evidencia')->filter()->first();
+                }
 
                 if (! $this->debeCapturarPagoRecargoSeparado()) {
                     $pagosRecargo = [[
@@ -2453,7 +2517,8 @@ class Crear extends Component
                         'cuentas_bancarias_id' => $pagosPrincipales[0]['cuentas_bancarias_id'] ?? null,
                         'monto' => $totalRecargo,
                         'referencia' => $pagosPrincipales[0]['referencia'] ?? null,
-                        'evidencia' => $pagosPrincipales[0]['evidencia'] ?? null,
+                        'evidencia_guardada' => $evidenciaPrincipal,
+                        'evidencia' => $evidenciaPrincipal ? null : ($pagosPrincipales[0]['evidencia'] ?? null),
                         'orden' => 1,
                     ]];
                 }
@@ -2575,6 +2640,7 @@ class Crear extends Component
             'recargo_referencia',
             'recargo_evidencia',
             'recargoEvidenciaPreviewUrl',
+            'recargo_misma_evidencia',
 
             'cuotaId',
             'cuotaIds',

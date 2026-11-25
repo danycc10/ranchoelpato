@@ -448,9 +448,7 @@ class Index extends Component
             return;
         }
 
-        if ($reciboPago->evidencia_path) {
-            $imageUploadService->deleteIfExists($reciboPago->evidencia_path);
-        }
+        $this->borrarArchivoEvidenciaSiNadieMasLoUsa($reciboPago, $imageUploadService);
 
         $reciboPago->update([
             'evidencia_path' => null,
@@ -464,6 +462,26 @@ class Index extends Component
         $this->nuevaEvidenciaPreviewUrl = null;
 
         $this->dispatch('toast', type: 'success', message: 'Evidencia eliminada correctamente.');
+    }
+
+    /**
+     * El recibo del recargo puede compartir el comprobante con el del pago
+     * (misma transferencia). Quitarlo de uno no debe dejar al otro sin archivo.
+     */
+    protected function borrarArchivoEvidenciaSiNadieMasLoUsa(ReciboPago $reciboPago, ImageUploadService $imageUploadService): void
+    {
+        if (! $reciboPago->evidencia_path) {
+            return;
+        }
+
+        $compartido = ReciboPago::query()
+            ->whereKeyNot($reciboPago->id)
+            ->where('evidencia_path', $reciboPago->evidencia_path)
+            ->exists();
+
+        if (! $compartido) {
+            $imageUploadService->deleteIfExists($reciboPago->evidencia_path);
+        }
     }
 
     public function reemplazarEvidencia(ImageUploadService $imageUploadService): void
@@ -487,9 +505,7 @@ class Index extends Component
         }
 
         DB::transaction(function () use ($reciboPago, $imageUploadService) {
-            if ($reciboPago->evidencia_path) {
-                $imageUploadService->deleteIfExists($reciboPago->evidencia_path);
-            }
+            $this->borrarArchivoEvidenciaSiNadieMasLoUsa($reciboPago, $imageUploadService);
 
             $folioBase = $reciboPago->recibo?->folio ?? 'recibo';
             $ordenPago = $reciboPago->orden ?: $reciboPago->id;

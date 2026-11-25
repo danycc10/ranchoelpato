@@ -776,6 +776,33 @@
                 </div>
             </div>
 
+            <label class="flex items-start gap-2 mb-3 cursor-pointer">
+                <input type="checkbox" wire:model.live="recargo_misma_evidencia"
+                       class="mt-0.5 rounded border-gray-300 text-black focus:ring-black">
+                <span class="text-sm">
+                    <span class="font-bold text-red-900">Usar la misma evidencia del pago</span>
+                    <span class="block text-xs text-red-800">
+                        Para cuando el pago y el recargo llegaron en una sola transferencia o depósito.
+                        No se vuelve a subir el archivo.
+                    </span>
+                </span>
+            </label>
+
+            @if($recargo_misma_evidencia)
+                @if($this->pagoPrincipalTieneEvidencia)
+                    <div class="rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
+                        El recibo del recargo usará el comprobante que subiste en el pago.
+                    </div>
+                @else
+                    <div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                        Primero sube la evidencia en el pago; esa misma se usará para el recargo.
+                    </div>
+                @endif
+
+                @error('recargo_evidencia')
+                <div class="text-sm text-red-600 mt-1">{{ $message }}</div>
+                @enderror
+            @else
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div>
                     <label class="text-xs text-gray-600">Archivo del comprobante</label>
@@ -826,6 +853,7 @@
                     </div>
                 </div>
             </div>
+            @endif
         </div>
         @endif
 
