@@ -79,7 +79,7 @@ class CumpleanosClientes
     {
         return '¡Feliz cumpleaños, '.self::nombreDePila($cliente).'! 🎂🎉'
             ."\n\n"
-            .'De parte de todo el equipo de '.config('app.name').' te deseamos un día lleno de alegría junto a tus seres queridos y un año lleno de salud y logros.'
+            .'De parte de todo el equipo de Espinoza & Asociados te deseamos un día lleno de alegría junto a tus seres queridos y un año lleno de salud y logros.'
             ."\n\n"
             .'¡Gracias por tu confianza!';
     }

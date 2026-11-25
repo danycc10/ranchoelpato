@@ -94,6 +94,8 @@ class CumpleanosClientesTest extends TestCase
             ->assertSee('Cumpleañeros de hoy')
             ->assertSee('Cumple 53 años')
             ->assertSee('https://web.whatsapp.com/send?phone=528781118424&amp;text='.rawurlencode('¡Feliz cumpleaños, Sergio! 🎂🎉'), false)
+            // Lo firma el despacho, que es quien atiende a los clientes.
+            ->assertSee(rawurlencode('De parte de todo el equipo de Espinoza & Asociados'), false)
             ->assertSee('Sin WhatsApp registrado')
             ->assertSee('Próximos 7 días')
             ->assertSee('Jue 12/11');
