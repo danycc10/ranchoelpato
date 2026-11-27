@@ -252,6 +252,27 @@
             </div>
             @endif
 
+            {{-- Fecha del primer pago --}}
+            @unless($es_donacion || $es_contado)
+            <div class="md:col-span-2">
+                <label class="text-sm font-semibold">Fecha del primer pago (opcional)</label>
+                <input type="date"
+                    wire:model.lazy="fecha_primer_pago"
+                    class="w-full mt-1 rounded-xl border-gray-300">
+
+                <p class="text-xs text-gray-600 mt-1">
+                    @if($this->primerPagoSugerido)
+                    Si la dejas vacía, el primer pago será el {{ $this->primerPagoSugerido->format('d/m/Y') }}.
+                    @endif
+                    Llénala solo si el primer pago va en otra fecha; el saldo no cambia.
+                </p>
+
+                @error('fecha_primer_pago')
+                <p class="text-red-600 text-xs mt-1">{{ $message }}</p>
+                @enderror
+            </div>
+            @endunless
+
             {{-- Promoción --}}
             <div class="md:col-span-2">
                 <label class="text-sm font-semibold">Promoción (opcional)</label>
@@ -857,6 +878,15 @@
                         {{ $dia_mes }}
                         @else
                         {{ $dia_semana }}
+                        @endif
+                    </div>
+
+                    <div>
+                        <b>Primer pago:</b>
+                        @if($fecha_primer_pago)
+                        {{ \Carbon\Carbon::parse($fecha_primer_pago)->format('d/m/Y') }} (capturado)
+                        @else
+                        {{ $this->primerPagoSugerido?->format('d/m/Y') ?? '—' }}
                         @endif
                     </div>
 

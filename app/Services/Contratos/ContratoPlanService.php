@@ -74,7 +74,6 @@ class ContratoPlanService
         $saldo = (float) $data['saldo_inicial'];
         $montoPago = (float) $data['monto_pago'];
         $frecuencia = (string) $data['frecuencia'];
-        $fechaInicio = Carbon::parse($data['fecha_inicio'])->startOfDay();
 
         if ($saldo <= 0) {
             return [];
@@ -83,17 +82,11 @@ class ContratoPlanService
             throw new \RuntimeException('El monto de pago debe ser mayor a 0.');
         }
 
-        $primera = self::primeraFechaVencimiento(
-            $fechaInicio,
-            $frecuencia,
-            $data['dia_semana'] ?? null,
-            $data['dia_mes'] ?? null
-        );
-
-        // Promo: diferir primer pago
-        if ($promo && $promo->tipo === 'diferir_primer_pago' && $promo->dias_diferidos) {
-            $primera = $primera->copy()->addDays((int) $promo->dias_diferidos);
-        }
+        // Una fecha de primer pago capturada manda sobre la calculada, y
+        // también sobre el diferimiento de la promoción.
+        $primera = ! empty($data['fecha_primer_pago'])
+            ? Carbon::parse($data['fecha_primer_pago'])->startOfDay()
+            : self::primeraFechaSugerida($data, $promo);
 
         // Promo: cuotas fijas (⚠️ recomiendo NO mezclar con anualidad que reduce saldo)
         if ($promo && $promo->tipo === 'cuotas_fijas' && $promo->numero_cuotas) {
@@ -113,6 +106,26 @@ class ContratoPlanService
             $promo?->pagosConMontoInicial($frecuencia) ?? 0,
             (float) ($promo?->monto_pago_inicial ?? 0),
         );
+    }
+
+    /**
+     * El primer vencimiento cuando no se captura uno: el siguiente día de pago
+     * después de la fecha de inicio, más los días que difiera la promoción.
+     */
+    public static function primeraFechaSugerida(array $data, ?Promocion $promo): Carbon
+    {
+        $primera = self::primeraFechaVencimiento(
+            Carbon::parse($data['fecha_inicio'])->startOfDay(),
+            (string) $data['frecuencia'],
+            $data['dia_semana'] ?? null,
+            $data['dia_mes'] ?? null
+        );
+
+        if ($promo && $promo->tipo === 'diferir_primer_pago' && $promo->dias_diferidos) {
+            $primera = $primera->copy()->addDays((int) $promo->dias_diferidos);
+        }
+
+        return $primera;
     }
 
     protected static function planConAnualidadReduciendoSaldo(

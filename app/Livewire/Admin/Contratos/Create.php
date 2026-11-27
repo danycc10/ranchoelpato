@@ -70,6 +70,9 @@ class Create extends Component
 
     public ?int $dia_mes = null;
 
+    /** Opcional: si se deja vacío, el primer pago es el siguiente día de pago tras el inicio. */
+    public ?string $fecha_primer_pago = null;
+
     public float $precio_total = 0.0;
 
     public float $enganche = 0.0;
@@ -183,6 +186,22 @@ class Create extends Component
 
         $this->recalcular();
         $this->refreshPreview();
+    }
+
+    /** La fecha que tendría el primer pago si no se captura otra. */
+    public function getPrimerPagoSugeridoProperty(): ?Carbon
+    {
+        $data = $this->payloadContrato();
+
+        if (! $data['fecha_inicio'] || (! $data['dia_semana'] && ! $data['dia_mes'])) {
+            return null;
+        }
+
+        try {
+            return ContratoPlanService::primeraFechaSugerida($data, $this->promocion);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     public function getDiaNombreProperty(): string
@@ -543,6 +562,7 @@ class Create extends Component
             'monto_pago',
             'dia_semana',
             'dia_mes',
+            'fecha_primer_pago',
             'frecuencia',
             'tipo_recargo',
             'valor_recargo',
@@ -710,6 +730,7 @@ class Create extends Component
             'frecuencia' => $this->frecuencia,
             'dia_semana' => $this->frecuencia === 'semanal' ? $this->dia_semana : null,
             'dia_mes' => $this->frecuencia === 'mensual' ? $this->dia_mes : null,
+            'fecha_primer_pago' => $this->fecha_primer_pago ?: null,
             'precio_total' => $this->precio_total,
             'enganche' => $this->enganche,
             'saldo_inicial' => $this->saldo_inicial,
@@ -931,6 +952,10 @@ class Create extends Component
                     'promocion_id' => ['exists:promociones,id'],
                 ]);
             }
+
+            if ($this->fecha_primer_pago && ! $this->esDonacion && ! $this->esContado) {
+                $this->validarFechaPrimerPago();
+            }
         }
 
         if ($this->step === 2) {
@@ -1055,6 +1080,41 @@ class Create extends Component
             if ($this->usar_configuracion_manual) {
                 $this->validarPreviewManual();
             }
+        }
+    }
+
+    /**
+     * El primer pago debe caer en el día de pago elegido y no antes del
+     * inicio; si no, el calendario arrancaría desfasado de su propio día.
+     */
+    protected function validarFechaPrimerPago(): void
+    {
+        $this->validate([
+            'fecha_primer_pago' => ['date', 'after_or_equal:fecha_inicio'],
+        ], [
+            'fecha_primer_pago.after_or_equal' => 'El primer pago no puede ser antes de la fecha de inicio.',
+        ], [
+            'fecha_primer_pago' => 'fecha del primer pago',
+        ]);
+
+        $fecha = Carbon::parse($this->fecha_primer_pago);
+
+        if ($this->frecuencia === 'semanal') {
+            if ($fecha->isoWeekday() !== (int) $this->dia_semana) {
+                $this->addError(
+                    'fecha_primer_pago',
+                    'El primer pago debe caer en '.mb_strtolower($this->diasSemana[(int) $this->dia_semana] ?? 'el día de pago').'.'
+                );
+            }
+
+            return;
+        }
+
+        // En meses cortos el día de pago se recorre al último día del mes.
+        $dia = min((int) $this->dia_mes, $fecha->daysInMonth);
+
+        if ($fecha->day !== $dia) {
+            $this->addError('fecha_primer_pago', 'El primer pago debe caer el día '.$this->dia_mes.' del mes.');
         }
     }
 
@@ -1333,6 +1393,7 @@ class Create extends Component
                         'calendario_tipo' => $this->esDonacion
                             ? 'sin_cuotas'
                             : ($this->usar_configuracion_manual ? 'manual' : 'automatico'),
+                        'fecha_primer_pago' => $this->fecha_primer_pago ?: null,
                     ])
                     ->log($this->esDonacion ? 'Contrato creado por donación' : 'Contrato creado');
 
