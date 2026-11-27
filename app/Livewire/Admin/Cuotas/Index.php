@@ -66,20 +66,42 @@ class Index extends Component
         'tipo_servicio_id' => ['except' => null],
     ];
 
+    private const FILTROS = [
+        'q', 'propietario_id', 'fraccionamiento_id', 'estatus', 'mes', 'desde', 'hasta', 'tipo_contrato', 'tipo_servicio_id',
+    ];
+
+    private const SESION_FILTROS = 'cuotas.filtros';
+
     public function mount(): void
     {
+        // Al volver de crear un recibo ("Ir a cuotas" llega sin filtros en
+        // la URL) se recuperan los que se tenían.
+        if (! request()->hasAny(self::FILTROS)) {
+            foreach (session(self::SESION_FILTROS, []) as $filtro => $valor) {
+                if (in_array($filtro, self::FILTROS, true)) {
+                    $this->{$filtro} = $valor;
+                }
+            }
+        }
+
         if (! $this->mes) {
             $this->mes = now()->format('Y-m');
         }
 
-        $this->aplicarRangoPorMes(true);
+        // Sin forzar: un rango elegido a mano dentro del mes se respeta.
+        $this->aplicarRangoPorMes();
+    }
+
+    public function dehydrate(): void
+    {
+        session([self::SESION_FILTROS => collect(self::FILTROS)
+            ->mapWithKeys(fn (string $filtro) => [$filtro => $this->{$filtro}])
+            ->all()]);
     }
 
     public function updating($name, $value): void
     {
-        if (in_array($name, [
-            'q', 'propietario_id', 'fraccionamiento_id', 'estatus', 'mes', 'desde', 'hasta', 'tipo_contrato', 'tipo_servicio_id',
-        ], true)) {
+        if (in_array($name, self::FILTROS, true)) {
             $this->cuotasSeleccionadas = [];
             $this->resetPage();
         }
