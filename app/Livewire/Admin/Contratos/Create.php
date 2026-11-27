@@ -837,6 +837,26 @@ class Create extends Component
                 $this->addError("previewCuotas.{$i}.monto", 'El monto debe ser mayor a 0.');
             }
         }
+
+        // Borrar una cuota para mover la fecha del primer pago dejaba el
+        // calendario corto: el saldo del contrato y lo que se cobra dejaban de
+        // cuadrar por el monto de esa cuota.
+        $data = $this->payloadContrato();
+        ContratoPlanService::aplicarPromocionEconomica($data, $this->promocion);
+
+        $saldo = round((float) $data['saldo_inicial'], 2);
+        $suma = round(collect($this->previewCuotas)->sum(fn ($row) => (float) ($row['monto'] ?? 0)), 2);
+        $diferencia = round($saldo - $suma, 2);
+
+        if (abs($diferencia) >= 0.01) {
+            $this->addError('previewCuotas', sprintf(
+                'Las cuotas suman $%s y el saldo a financiar es $%s: %s $%s. Si quieres mover el primer pago, cambia las fechas en lugar de borrar cuotas.',
+                number_format($suma, 2),
+                number_format($saldo, 2),
+                $diferencia > 0 ? 'faltan' : 'sobran',
+                number_format(abs($diferencia), 2),
+            ));
+        }
     }
 
     protected function obtenerPlanFinal(): array

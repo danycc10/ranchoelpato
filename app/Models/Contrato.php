@@ -51,6 +51,8 @@ class Contrato extends Model
         'frecuencia_recargo_dias',
         'estatus',        // activo|moroso|liquidado|cancelado|donacion|especial
         'liquidado_at',
+        // Sin esto el alta lo descartaba y todo contrato quedaba "automatico".
+        'calendario_tipo',
         'archivo_contrato',
         'tipo',
         'servicio_tipo',
