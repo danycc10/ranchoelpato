@@ -48,6 +48,9 @@ class SaldoPorCobrarReport extends Component
     #[Url(as: 'finca')]
     public ?int $fraccionamientoId = null;
 
+    /** Años de la tabla por año y mes que se ven abiertos en sus meses. */
+    public array $aniosAbiertos = [];
+
     private ?Collection $cachePorFraccionamiento = null;
 
     public function mount(): void
@@ -59,6 +62,8 @@ class SaldoPorCobrarReport extends Component
         if ($this->propietarioId === null && auth()->user()?->propietario_id) {
             $this->propietarioId = (int) auth()->user()->propietario_id;
         }
+
+        $this->aniosAbiertos = [(int) now()->year];
     }
 
     public function updated(string $property): void
@@ -71,6 +76,13 @@ class SaldoPorCobrarReport extends Component
     public function verFraccionamiento(?int $id): void
     {
         $this->fraccionamientoId = $this->fraccionamientoId === $id ? null : $id;
+    }
+
+    public function abrirAnio(int $anio): void
+    {
+        $this->aniosAbiertos = in_array($anio, $this->aniosAbiertos, true)
+            ? array_values(array_diff($this->aniosAbiertos, [$anio]))
+            : collect([...$this->aniosAbiertos, $anio])->sort()->values()->all();
     }
 
     public function getPropietariosProperty(): Collection
@@ -200,25 +212,40 @@ class SaldoPorCobrarReport extends Component
     }
 
     /**
-     * Un renglón por año con lo de cada mes, del fraccionamiento elegido o de
-     * todos.
+     * Tabla dinámica: un renglón por fraccionamiento (en el orden del resumen)
+     * y una columna por año, que se abre en sus meses.
      *
-     * @return array<int, array{anio: int, meses: array<int, array{total: float, cuotas: int}>, total: float, cuotas: int}>
+     * celdas[fraccionamiento][año] y totales[año] traen ['total' => x, 'meses' => [mes => x]].
+     *
+     * @return array{anios: array<int, int>, celdas: array<int, array<int, array{total: float, meses: array<int, float>}>>, totales: array<int, array{total: float, meses: array<int, float>}>}
      */
-    public function getPorAnioMesProperty(): array
+    public function getPivoteProperty(): array
     {
         $anios = [];
+        $celdas = [];
+        $totales = [];
 
-        foreach ($this->porMes($this->fraccionamientoId) as $fila) {
+        foreach ($this->porMes(porFraccionamiento: true) as $fila) {
             [$anio, $mes] = array_map('intval', explode('-', (string) $fila->periodo));
+            $id = $fila->fraccionamiento_id === null ? self::SIN_FRACCIONAMIENTO : (int) $fila->fraccionamiento_id;
+            $monto = (float) $fila->total;
 
-            $anios[$anio] ??= ['anio' => $anio, 'meses' => [], 'total' => 0.0, 'cuotas' => 0];
-            $anios[$anio]['meses'][$mes] = ['total' => round((float) $fila->total, 2), 'cuotas' => (int) $fila->cuotas];
-            $anios[$anio]['total'] = round($anios[$anio]['total'] + (float) $fila->total, 2);
-            $anios[$anio]['cuotas'] += (int) $fila->cuotas;
+            $anios[$anio] = $anio;
+
+            self::sumar($celdas[$id][$anio], $mes, $monto);
+            self::sumar($totales[$anio], $mes, $monto);
         }
 
-        return array_values($anios);
+        ksort($anios);
+
+        return ['anios' => array_values($anios), 'celdas' => $celdas, 'totales' => $totales];
+    }
+
+    private static function sumar(?array &$celda, int $mes, float $monto): void
+    {
+        $celda ??= ['total' => 0.0, 'meses' => []];
+        $celda['total'] = round($celda['total'] + $monto, 2);
+        $celda['meses'][$mes] = round(($celda['meses'][$mes] ?? 0) + $monto, 2);
     }
 
     private function deFraccionamiento(Builder $query, ?int $fraccionamientoId): Builder

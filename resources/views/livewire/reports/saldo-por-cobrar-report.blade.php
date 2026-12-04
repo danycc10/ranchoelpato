@@ -98,7 +98,7 @@
     <div class="bg-white rounded-2xl border overflow-hidden">
         <div class="px-4 py-3 border-b flex items-center justify-between gap-3">
             <div class="font-bold">Por fraccionamiento</div>
-            <div class="text-xs text-gray-500">Toca un fraccionamiento para ver sus meses y sus contratos.</div>
+            <div class="text-xs text-gray-500">Toca un fraccionamiento para ver sus contratos.</div>
         </div>
 
         <div class="overflow-x-auto">
@@ -165,60 +165,72 @@
         </div>
     </div>
 
-    {{-- Por año y mes --}}
-    @php($porAnioMes = $this->porAnioMes)
-    @if(count($porAnioMes))
-        @php($mesActual = now()->format('Y-m'))
+    {{-- Por año y mes: tabla dinámica, cada año se abre en sus meses --}}
+    @php($pivote = $this->pivote)
+    @if(count($pivote['anios']))
+        @php($celdasComunes = ['anios' => $pivote['anios'], 'aniosAbiertos' => $aniosAbiertos, 'mesActual' => now()->format('Y-m'), 'anioActual' => (int) now()->year])
         <div class="bg-white rounded-2xl border overflow-hidden">
             <div class="px-4 py-3 border-b flex flex-col md:flex-row md:items-center md:justify-between gap-1">
-                <div class="font-bold">
-                    Por año y mes
-                    <span class="text-gray-500 font-normal">· {{ $this->fraccionamientoNombre ?? 'Todos los fraccionamientos' }}</span>
-                </div>
+                <div class="font-bold">Por año y mes</div>
                 <div class="text-xs text-gray-500">
-                    Por el mes en que vence cada cuota. En rojo, meses ya pasados: lo que se quedó sin pagar.
+                    Toca un año para abrirlo en sus meses. Cada cuota cuenta en el mes en que vence; en rojo, lo que ya venció.
                 </div>
             </div>
 
             <div class="overflow-x-auto">
                 <table class="min-w-full text-sm">
                     <thead class="bg-gray-50">
-                        <tr class="text-left">
-                            <th class="px-3 py-2">Año</th>
-                            @foreach(\App\Livewire\Reports\SaldoPorCobrarReport::MESES as $nombreMes)
-                                <th class="px-3 py-2 text-right">{{ mb_substr($nombreMes, 0, 3) }}</th>
+                        <tr>
+                            <th rowspan="2" class="px-4 py-2 text-left sticky left-0 z-10 bg-gray-50">Fraccionamiento</th>
+                            @foreach($pivote['anios'] as $anio)
+                                @php($abierto = in_array($anio, $aniosAbiertos, true))
+                                <th @if($abierto) colspan="13" @else rowspan="2" @endif
+                                    wire:click="abrirAnio({{ $anio }})"
+                                    wire:key="pivote-anio-{{ $anio }}"
+                                    class="px-3 py-2 border-l cursor-pointer select-none whitespace-nowrap hover:bg-gray-100 {{ $abierto ? 'text-center' : 'text-right' }}">
+                                    <span class="text-gray-400">{{ $abierto ? '▾' : '▸' }}</span> {{ $anio }}
+                                </th>
                             @endforeach
-                            <th class="px-3 py-2 text-right">Total</th>
+                            <th rowspan="2" class="px-4 py-2 text-right border-l">Total</th>
+                        </tr>
+                        <tr>
+                            @foreach($pivote['anios'] as $anio)
+                                @if(in_array($anio, $aniosAbiertos, true))
+                                    @foreach(\App\Livewire\Reports\SaldoPorCobrarReport::MESES as $mes => $nombreMes)
+                                        <th class="px-3 py-1 text-right text-xs font-semibold text-gray-600 {{ $mes === 1 ? 'border-l' : '' }}">
+                                            {{ mb_substr($nombreMes, 0, 3) }}
+                                        </th>
+                                    @endforeach
+                                    <th class="px-3 py-1 text-right text-xs font-semibold text-gray-600 border-l">Total {{ $anio }}</th>
+                                @endif
+                            @endforeach
                         </tr>
                     </thead>
+
                     <tbody>
-                        @foreach($porAnioMes as $a)
-                            <tr class="border-t" wire:key="anio-{{ $a['anio'] }}">
-                                <td class="px-3 py-2 font-semibold">{{ $a['anio'] }}</td>
-                                @foreach(\App\Livewire\Reports\SaldoPorCobrarReport::MESES as $m => $nombreMes)
-                                    @php($celda = $a['meses'][$m] ?? null)
-                                    @php($periodo = sprintf('%d-%02d', $a['anio'], $m))
-                                    <td class="px-3 py-2 text-right whitespace-nowrap
-                                        {{ $periodo === $mesActual ? 'bg-amber-50' : '' }}
-                                        {{ $celda && $periodo < $mesActual ? 'text-red-700 font-semibold' : '' }}"
-                                        @if($celda) title="{{ $nombreMes }} {{ $a['anio'] }}: ${{ number_format($celda['total'], 2) }} · {{ $celda['cuotas'] }} {{ $celda['cuotas'] === 1 ? 'cuota' : 'cuotas' }}" @endif>
-                                        @if($celda)
-                                            ${{ number_format($celda['total'], 0) }}
-                                        @else
-                                            <span class="text-gray-300">—</span>
-                                        @endif
-                                    </td>
-                                @endforeach
-                                <td class="px-3 py-2 text-right whitespace-nowrap font-black">${{ number_format($a['total'], 2) }}</td>
+                        @foreach($this->porFraccionamiento as $f)
+                            @php($elegido = $fraccionamientoId === $f['fraccionamiento_id'])
+                            <tr class="border-t {{ $elegido ? 'bg-emerald-50' : 'hover:bg-gray-50' }}" wire:key="pivote-finca-{{ $f['fraccionamiento_id'] }}">
+                                <td class="px-4 py-2 font-semibold whitespace-nowrap sticky left-0 z-10 cursor-pointer {{ $elegido ? 'bg-emerald-50' : 'bg-white' }}"
+                                    wire:click="verFraccionamiento({{ $f['fraccionamiento_id'] }})">
+                                    {{ $f['nombre'] }}
+                                </td>
+                                @include('livewire.reports.partials.pivote-por-cobrar-celdas', $celdasComunes + [
+                                    'datos' => $pivote['celdas'][$f['fraccionamiento_id']] ?? [],
+                                ])
+                                <td class="px-4 py-2 text-right whitespace-nowrap border-l font-black">${{ number_format($f['total'], 2) }}</td>
                             </tr>
                         @endforeach
                     </tbody>
 
-                    @if(count($porAnioMes) > 1)
+                    @if($this->porFraccionamiento->count() > 1)
                         <tfoot class="bg-gray-50 font-black">
                             <tr class="border-t">
-                                <td class="px-3 py-2" colspan="13">Total</td>
-                                <td class="px-3 py-2 text-right whitespace-nowrap">${{ number_format(array_sum(array_column($porAnioMes, 'total')), 2) }}</td>
+                                <td class="px-4 py-2 sticky left-0 z-10 bg-gray-50">Total</td>
+                                @include('livewire.reports.partials.pivote-por-cobrar-celdas', $celdasComunes + [
+                                    'datos' => $pivote['totales'],
+                                ])
+                                <td class="px-4 py-2 text-right whitespace-nowrap border-l">${{ number_format($totales['total'], 2) }}</td>
                             </tr>
                         </tfoot>
                     @endif

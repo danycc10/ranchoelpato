@@ -141,9 +141,10 @@ class SaldoPorCobrarReportTest extends TestCase
     }
 
     #[Test]
-    public function desglosa_por_anio_y_mes_de_todos_o_del_fraccionamiento_elegido(): void
+    public function la_tabla_dinamica_va_por_fraccionamiento_y_anio_y_abre_los_meses(): void
     {
         $this->contrato($this->norte, [
+            ['2025-12-01', 200, 0],
             ['2026-11-20', 400, 100],
             ['2026-12-04', 400, 0],
             ['2026-12-20', 400, 0],
@@ -151,20 +152,27 @@ class SaldoPorCobrarReportTest extends TestCase
         ]);
         $this->contrato($this->sur, [['2026-12-10', 500, 0]]);
 
-        $componente = Livewire::actingAs(User::factory()->create())->test(SaldoPorCobrarReport::class);
+        $componente = Livewire::actingAs(User::factory()->create())
+            ->test(SaldoPorCobrarReport::class)
+            ->assertSet('aniosAbiertos', [2026])
+            ->assertSee('Por año y mes')
+            ->assertSee('Total 2026')
+            ->assertDontSee('Total 2027');
 
-        [$a2026, $a2027] = $componente->get('porAnioMes');
-        $this->assertSame(2026, $a2026['anio']);
-        $this->assertEquals(300.0, $a2026['meses'][11]['total']);
-        $this->assertEquals(1300.0, $a2026['meses'][12]['total']);
-        $this->assertSame(3, $a2026['meses'][12]['cuotas']);
-        $this->assertEquals(1600.0, $a2026['total']);
-        $this->assertEquals(400.0, $a2027['meses'][1]['total']);
+        $pivote = $componente->get('pivote');
+        $this->assertSame([2025, 2026, 2027], $pivote['anios']);
 
-        $componente->call('verFraccionamiento', $this->sur->id)->assertSee('Por año y mes');
-        $soloSur = $componente->get('porAnioMes');
-        $this->assertCount(1, $soloSur);
-        $this->assertEquals([12 => ['total' => 500.0, 'cuotas' => 1]], $soloSur[0]['meses']);
+        $norte = $pivote['celdas'][$this->norte->id];
+        $this->assertEquals(200.0, $norte[2025]['total']);
+        $this->assertEquals(['total' => 1100.0, 'meses' => [11 => 300.0, 12 => 800.0]], $norte[2026]);
+        $this->assertEquals(400.0, $norte[2027]['meses'][1]);
+        $this->assertArrayNotHasKey(2025, $pivote['celdas'][$this->sur->id]);
+
+        $this->assertEquals(['total' => 1600.0, 'meses' => [11 => 300.0, 12 => 1300.0]], $pivote['totales'][2026]);
+
+        // Se abren y se cierran por separado.
+        $componente->call('abrirAnio', 2027)->assertSet('aniosAbiertos', [2026, 2027])->assertSee('Total 2027');
+        $componente->call('abrirAnio', 2026)->assertSet('aniosAbiertos', [2027])->assertDontSee('Total 2026');
     }
 
     #[Test]
