@@ -311,7 +311,7 @@ class SaldoPorCobrarReport extends Component
                 porFraccionamiento: $this->porFraccionamiento,
                 totales: $this->totales,
                 contratos: $this->porContrato(),
-                porMes: $this->porMes(porFraccionamiento: true),
+                pivote: $this->pivote,
             ),
             'por_cobrar_'.now()->format('Y-m-d_H-i').'.xlsx'
         );

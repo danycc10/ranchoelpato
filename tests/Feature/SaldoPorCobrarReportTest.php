@@ -16,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Maatwebsite\Excel\Facades\Excel;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PHPUnit\Framework\Attributes\Test;
 use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
@@ -176,31 +177,67 @@ class SaldoPorCobrarReportTest extends TestCase
     }
 
     #[Test]
-    public function exporta_resumen_detalle_y_meses(): void
+    public function exporta_resumen_tabla_dinamica_y_detalle(): void
     {
         Excel::fake();
 
         $this->contrato($this->norte, [['2026-11-01', 400, 0], ['2026-12-01', 400, 0]]);
-        $this->contrato($this->sur, [['2026-12-10', 500, 0]]);
+        $this->contrato($this->sur, [['2026-12-10', 500, 0], ['2027-03-10', 500, 0]]);
 
         Livewire::actingAs(User::factory()->create())
             ->test(SaldoPorCobrarReport::class)
             ->call('exportExcel');
 
         Excel::assertDownloaded('por_cobrar_2026-12-04_12-00.xlsx', function (SaldoPorCobrarExport $export) {
-            [$resumen, $detalle, $meses] = $export->sheets();
+            [$resumen, $pivote, $detalle] = $export->sheets();
 
             $this->assertCount(3, $resumen->collection());   // dos fraccionamientos + total
             $this->assertCount(2, $detalle->collection());
-            $this->assertSame(['AÑO', 'MES', 'DEL NORTE', 'DEL SUR', 'TOTAL'], $meses->headings());
-            $this->assertEquals([
-                [2026, 'NOVIEMBRE', 400.0, 0.0, 400.0],
-                [2026, 'DICIEMBRE', 400.0, 500.0, 900.0],
-                ['TOTAL', '', 800.0, 500.0, 1300.0],
-            ], $meses->collection()->all());
+
+            // Título, años, meses, Del Sur (debe más), Del Norte y total.
+            $filas = $pivote->array();
+            $this->assertCount(6, $filas);
+            $this->assertSame([2026, 2027], [$filas[1][1], $filas[1][14]]);
+            $this->assertSame(['ENE', 'TOTAL 2026', 'TOTAL 2027', ''], [$filas[2][1], $filas[2][13], $filas[2][26], $filas[2][27]]);
+
+            // Columna B = enero 2026: noviembre es la L, diciembre la M, el año la N.
+            $this->assertEquals(['Del Norte', 400.0, 400.0, 800.0], [$filas[4][0], $filas[4][11], $filas[4][12], $filas[4][13]]);
+            $this->assertEquals(['Del Sur', 500.0, 500.0, 1000.0], [$filas[3][0], $filas[3][12], $filas[3][16], $filas[3][27]]);
+            $this->assertEquals(['TOTAL', 1300.0, 500.0, 1800.0], [$filas[5][0], $filas[5][13], $filas[5][26], $filas[5][27]]);
 
             return true;
         });
+    }
+
+    #[Test]
+    public function en_excel_los_meses_del_anio_en_curso_salen_abiertos_y_los_demas_agrupados(): void
+    {
+        $this->contrato($this->norte, [['2026-12-01', 400, 0], ['2027-03-10', 500, 0]]);
+
+        $componente = Livewire::actingAs(User::factory()->create())->test(SaldoPorCobrarReport::class);
+
+        $archivo = tempnam(sys_get_temp_dir(), 'pc').'.xlsx';
+        file_put_contents($archivo, Excel::raw(new SaldoPorCobrarExport(
+            titulo: 'PRUEBA',
+            porFraccionamiento: $componente->get('porFraccionamiento'),
+            totales: $componente->get('totales'),
+            contratos: collect(),
+            pivote: $componente->get('pivote'),
+        ), \Maatwebsite\Excel\Excel::XLSX));
+
+        $hoja = IOFactory::load($archivo)->getSheetByName('Por año y mes');
+        unlink($archivo);
+
+        // 2026: B..M meses, N total. 2027: O..Z meses, AA total.
+        $this->assertSame('2026', (string) $hoja->getCell('B2')->getValue());
+        $this->assertSame('TOTAL 2027', $hoja->getCell('AA3')->getValue());
+        $this->assertTrue($hoja->getColumnDimension('M')->getVisible());
+        $this->assertSame(1, $hoja->getColumnDimension('M')->getOutlineLevel());
+        $this->assertFalse($hoja->getColumnDimension('Q')->getVisible());
+        $this->assertSame(1, $hoja->getColumnDimension('Q')->getOutlineLevel());
+        $this->assertTrue($hoja->getColumnDimension('AA')->getCollapsed());
+        $this->assertEquals(500, $hoja->getCell('AA4')->getValue());
+        $this->assertEquals(900, $hoja->getCell('AB4')->getValue());
     }
 
     /**
