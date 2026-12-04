@@ -30,6 +30,11 @@ class SaldoPorCobrarReport extends Component
     /** Id con el que se pide el detalle de los lotes sin fraccionamiento. */
     public const SIN_FRACCIONAMIENTO = 0;
 
+    public const MESES = [
+        1 => 'Enero', 2 => 'Febrero', 3 => 'Marzo', 4 => 'Abril', 5 => 'Mayo', 6 => 'Junio',
+        7 => 'Julio', 8 => 'Agosto', 9 => 'Septiembre', 10 => 'Octubre', 11 => 'Noviembre', 12 => 'Diciembre',
+    ];
+
     /** Expresión de lo que falta por pagar de una cuota. */
     private const PENDIENTE = '(cu.monto - COALESCE(cu.pagado_total, 0) - COALESCE(cu.condonado_total, 0))';
 
@@ -140,10 +145,8 @@ class SaldoPorCobrarReport extends Component
     /** Lo que debe cada contrato; sin fraccionamiento elegido, todos. */
     public function porContrato(?int $fraccionamientoId = null): Collection
     {
-        return $this->sumas($this->cuotasPendientes())
+        return $this->sumas($this->deFraccionamiento($this->cuotasPendientes(), $fraccionamientoId))
             ->join('clientes as cl', 'cl.id', '=', 'c.cliente_id')
-            ->when($fraccionamientoId === self::SIN_FRACCIONAMIENTO, fn ($q) => $q->whereNull('f.id'))
-            ->when($fraccionamientoId, fn ($q) => $q->where('f.id', $fraccionamientoId))
             ->addSelect([
                 'c.id', 'c.uuid', 'c.folio_contrato', 'c.tipo', 'c.servicio_tipo', 'c.estatus', 'c.frecuencia', 'c.saldo_actual',
                 'cl.nombres', 'cl.apellidos', 'l.manzana', 'l.lote',
@@ -172,6 +175,57 @@ class SaldoPorCobrarReport extends Component
             ])
             ->sortBy([['vencido', 'desc'], ['total', 'desc']])
             ->values();
+    }
+
+    /**
+     * Lo pendiente por mes de vencimiento (periodo AAAA-MM), del más viejo al
+     * más nuevo; con $porFraccionamiento, un renglón por mes y fraccionamiento.
+     */
+    public function porMes(?int $fraccionamientoId = null, bool $porFraccionamiento = false): Collection
+    {
+        // SUBSTR sirve igual en MySQL que en SQLite (pruebas).
+        $periodo = 'SUBSTR(cu.fecha_vencimiento, 1, 7)';
+
+        return $this->deFraccionamiento($this->cuotasPendientes(), $fraccionamientoId)
+            ->selectRaw("{$periodo} as periodo")
+            ->selectRaw('COUNT(*) as cuotas')
+            ->selectRaw('SUM('.self::PENDIENTE.') as total')
+            ->when($porFraccionamiento, fn ($q) => $q
+                ->selectRaw('f.id as fraccionamiento_id')
+                ->selectRaw("COALESCE(f.nombre, 'Sin fraccionamiento') as nombre")
+                ->groupBy('f.id', 'f.nombre'))
+            ->groupByRaw($periodo)
+            ->orderBy('periodo')
+            ->get();
+    }
+
+    /**
+     * Un renglón por año con lo de cada mes, del fraccionamiento elegido o de
+     * todos.
+     *
+     * @return array<int, array{anio: int, meses: array<int, array{total: float, cuotas: int}>, total: float, cuotas: int}>
+     */
+    public function getPorAnioMesProperty(): array
+    {
+        $anios = [];
+
+        foreach ($this->porMes($this->fraccionamientoId) as $fila) {
+            [$anio, $mes] = array_map('intval', explode('-', (string) $fila->periodo));
+
+            $anios[$anio] ??= ['anio' => $anio, 'meses' => [], 'total' => 0.0, 'cuotas' => 0];
+            $anios[$anio]['meses'][$mes] = ['total' => round((float) $fila->total, 2), 'cuotas' => (int) $fila->cuotas];
+            $anios[$anio]['total'] = round($anios[$anio]['total'] + (float) $fila->total, 2);
+            $anios[$anio]['cuotas'] += (int) $fila->cuotas;
+        }
+
+        return array_values($anios);
+    }
+
+    private function deFraccionamiento(Builder $query, ?int $fraccionamientoId): Builder
+    {
+        return $query
+            ->when($fraccionamientoId === self::SIN_FRACCIONAMIENTO, fn ($q) => $q->whereNull('f.id'))
+            ->when($fraccionamientoId, fn ($q) => $q->where('f.id', $fraccionamientoId));
     }
 
     public function getContratosProperty(): Collection
@@ -230,6 +284,7 @@ class SaldoPorCobrarReport extends Component
                 porFraccionamiento: $this->porFraccionamiento,
                 totales: $this->totales,
                 contratos: $this->porContrato(),
+                porMes: $this->porMes(porFraccionamiento: true),
             ),
             'por_cobrar_'.now()->format('Y-m-d_H-i').'.xlsx'
         );

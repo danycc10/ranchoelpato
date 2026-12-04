@@ -98,7 +98,7 @@
     <div class="bg-white rounded-2xl border overflow-hidden">
         <div class="px-4 py-3 border-b flex items-center justify-between gap-3">
             <div class="font-bold">Por fraccionamiento</div>
-            <div class="text-xs text-gray-500">Toca un fraccionamiento para ver sus contratos.</div>
+            <div class="text-xs text-gray-500">Toca un fraccionamiento para ver sus meses y sus contratos.</div>
         </div>
 
         <div class="overflow-x-auto">
@@ -164,6 +164,68 @@
             </table>
         </div>
     </div>
+
+    {{-- Por año y mes --}}
+    @php($porAnioMes = $this->porAnioMes)
+    @if(count($porAnioMes))
+        @php($mesActual = now()->format('Y-m'))
+        <div class="bg-white rounded-2xl border overflow-hidden">
+            <div class="px-4 py-3 border-b flex flex-col md:flex-row md:items-center md:justify-between gap-1">
+                <div class="font-bold">
+                    Por año y mes
+                    <span class="text-gray-500 font-normal">· {{ $this->fraccionamientoNombre ?? 'Todos los fraccionamientos' }}</span>
+                </div>
+                <div class="text-xs text-gray-500">
+                    Por el mes en que vence cada cuota. En rojo, meses ya pasados: lo que se quedó sin pagar.
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-sm">
+                    <thead class="bg-gray-50">
+                        <tr class="text-left">
+                            <th class="px-3 py-2">Año</th>
+                            @foreach(\App\Livewire\Reports\SaldoPorCobrarReport::MESES as $nombreMes)
+                                <th class="px-3 py-2 text-right">{{ mb_substr($nombreMes, 0, 3) }}</th>
+                            @endforeach
+                            <th class="px-3 py-2 text-right">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($porAnioMes as $a)
+                            <tr class="border-t" wire:key="anio-{{ $a['anio'] }}">
+                                <td class="px-3 py-2 font-semibold">{{ $a['anio'] }}</td>
+                                @foreach(\App\Livewire\Reports\SaldoPorCobrarReport::MESES as $m => $nombreMes)
+                                    @php($celda = $a['meses'][$m] ?? null)
+                                    @php($periodo = sprintf('%d-%02d', $a['anio'], $m))
+                                    <td class="px-3 py-2 text-right whitespace-nowrap
+                                        {{ $periodo === $mesActual ? 'bg-amber-50' : '' }}
+                                        {{ $celda && $periodo < $mesActual ? 'text-red-700 font-semibold' : '' }}"
+                                        @if($celda) title="{{ $nombreMes }} {{ $a['anio'] }}: ${{ number_format($celda['total'], 2) }} · {{ $celda['cuotas'] }} {{ $celda['cuotas'] === 1 ? 'cuota' : 'cuotas' }}" @endif>
+                                        @if($celda)
+                                            ${{ number_format($celda['total'], 0) }}
+                                        @else
+                                            <span class="text-gray-300">—</span>
+                                        @endif
+                                    </td>
+                                @endforeach
+                                <td class="px-3 py-2 text-right whitespace-nowrap font-black">${{ number_format($a['total'], 2) }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+
+                    @if(count($porAnioMes) > 1)
+                        <tfoot class="bg-gray-50 font-black">
+                            <tr class="border-t">
+                                <td class="px-3 py-2" colspan="13">Total</td>
+                                <td class="px-3 py-2 text-right whitespace-nowrap">${{ number_format(array_sum(array_column($porAnioMes, 'total')), 2) }}</td>
+                            </tr>
+                        </tfoot>
+                    @endif
+                </table>
+            </div>
+        </div>
+    @endif
 
     {{-- Detalle del fraccionamiento elegido --}}
     @if($fraccionamientoId !== null)

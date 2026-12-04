@@ -141,21 +141,57 @@ class SaldoPorCobrarReportTest extends TestCase
     }
 
     #[Test]
-    public function exporta_resumen_y_detalle(): void
+    public function desglosa_por_anio_y_mes_de_todos_o_del_fraccionamiento_elegido(): void
+    {
+        $this->contrato($this->norte, [
+            ['2026-11-20', 400, 100],
+            ['2026-12-04', 400, 0],
+            ['2026-12-20', 400, 0],
+            ['2027-01-15', 400, 0],
+        ]);
+        $this->contrato($this->sur, [['2026-12-10', 500, 0]]);
+
+        $componente = Livewire::actingAs(User::factory()->create())->test(SaldoPorCobrarReport::class);
+
+        [$a2026, $a2027] = $componente->get('porAnioMes');
+        $this->assertSame(2026, $a2026['anio']);
+        $this->assertEquals(300.0, $a2026['meses'][11]['total']);
+        $this->assertEquals(1300.0, $a2026['meses'][12]['total']);
+        $this->assertSame(3, $a2026['meses'][12]['cuotas']);
+        $this->assertEquals(1600.0, $a2026['total']);
+        $this->assertEquals(400.0, $a2027['meses'][1]['total']);
+
+        $componente->call('verFraccionamiento', $this->sur->id)->assertSee('Por año y mes');
+        $soloSur = $componente->get('porAnioMes');
+        $this->assertCount(1, $soloSur);
+        $this->assertEquals([12 => ['total' => 500.0, 'cuotas' => 1]], $soloSur[0]['meses']);
+    }
+
+    #[Test]
+    public function exporta_resumen_detalle_y_meses(): void
     {
         Excel::fake();
 
-        $this->contrato($this->norte, [['2026-11-01', 400, 0]]);
+        $this->contrato($this->norte, [['2026-11-01', 400, 0], ['2026-12-01', 400, 0]]);
+        $this->contrato($this->sur, [['2026-12-10', 500, 0]]);
 
         Livewire::actingAs(User::factory()->create())
             ->test(SaldoPorCobrarReport::class)
             ->call('exportExcel');
 
         Excel::assertDownloaded('por_cobrar_2026-12-04_12-00.xlsx', function (SaldoPorCobrarExport $export) {
-            [$resumen, $detalle] = $export->sheets();
+            [$resumen, $detalle, $meses] = $export->sheets();
 
-            return $resumen->collection()->count() === 2   // fraccionamiento + total
-                && $detalle->collection()->count() === 1;
+            $this->assertCount(3, $resumen->collection());   // dos fraccionamientos + total
+            $this->assertCount(2, $detalle->collection());
+            $this->assertSame(['AÑO', 'MES', 'DEL NORTE', 'DEL SUR', 'TOTAL'], $meses->headings());
+            $this->assertEquals([
+                [2026, 'NOVIEMBRE', 400.0, 0.0, 400.0],
+                [2026, 'DICIEMBRE', 400.0, 500.0, 900.0],
+                ['TOTAL', '', 800.0, 500.0, 1300.0],
+            ], $meses->collection()->all());
+
+            return true;
         });
     }
 

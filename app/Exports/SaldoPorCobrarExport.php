@@ -3,9 +3,11 @@
 namespace App\Exports;
 
 use App\Exports\Sheets\SaldoPorCobrarSheet;
+use App\Livewire\Reports\SaldoPorCobrarReport;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 
 class SaldoPorCobrarExport implements WithMultipleSheets
 {
@@ -14,6 +16,7 @@ class SaldoPorCobrarExport implements WithMultipleSheets
         public Collection $porFraccionamiento,
         public array $totales,
         public Collection $contratos,
+        public Collection $porMes,
     ) {}
 
     public function sheets(): array
@@ -78,7 +81,56 @@ class SaldoPorCobrarExport implements WithMultipleSheets
                 columnasDinero: ['K', 'L', 'M'],
                 anchos: ['A' => 24, 'B' => 10, 'C' => 10, 'D' => 16, 'E' => 34, 'F' => 16, 'G' => 12, 'H' => 18, 'I' => 16, 'J' => 13, 'K' => 16, 'L' => 16, 'M' => 18, 'N' => 13],
             ),
+            $this->hojaPorMes(),
         ];
+    }
+
+    /**
+     * Un renglón por mes de vencimiento y una columna por fraccionamiento,
+     * en el mismo orden que la hoja de resumen.
+     */
+    private function hojaPorMes(): SaldoPorCobrarSheet
+    {
+        $fincas = $this->porFraccionamiento->pluck('nombre', 'fraccionamiento_id');
+        $columnas = $fincas->keys()->all();
+        $id = fn (object $fila) => $fila->fraccionamiento_id === null
+            ? SaldoPorCobrarReport::SIN_FRACCIONAMIENTO
+            : (int) $fila->fraccionamiento_id;
+
+        $filas = $this->porMes
+            ->groupBy('periodo')
+            ->map(function (Collection $delMes, string $periodo) use ($columnas, $id) {
+                [$anio, $mes] = array_map('intval', explode('-', $periodo));
+                $montos = $delMes->mapWithKeys(fn (object $f) => [$id($f) => round((float) $f->total, 2)]);
+
+                return [
+                    $anio,
+                    mb_strtoupper(SaldoPorCobrarReport::MESES[$mes]),
+                    ...array_map(fn ($c) => $montos[$c] ?? 0.0, $columnas),
+                    round((float) $montos->sum(), 2),
+                ];
+            })
+            ->values();
+
+        $filas->push([
+            'TOTAL',
+            '',
+            ...$this->porFraccionamiento->pluck('total')->all(),
+            $this->totales['total'],
+        ]);
+
+        $ultima = count($columnas) + 3;
+        $dinero = array_map(fn ($i) => Coordinate::stringFromColumnIndex($i), range(3, $ultima));
+
+        return new SaldoPorCobrarSheet(
+            nombre: 'Por mes',
+            titulo: $this->titulo,
+            encabezados: ['AÑO', 'MES', ...$fincas->map(fn ($n) => mb_strtoupper($n))->values()->all(), 'TOTAL'],
+            filas: $filas,
+            columnasDinero: $dinero,
+            anchos: ['A' => 8, 'B' => 14] + array_fill_keys($dinero, 18),
+            ultimaEsTotal: true,
+        );
     }
 
     private function fecha(?string $fecha): string
