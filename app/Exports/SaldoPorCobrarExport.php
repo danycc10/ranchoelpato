@@ -2,11 +2,16 @@
 
 namespace App\Exports;
 
-use App\Exports\Sheets\SaldoPorCobrarPivoteSheet;
+use App\Exports\Sheets\SaldoPorCobrarDatosSheet;
 use App\Exports\Sheets\SaldoPorCobrarSheet;
+use App\Exports\Sheets\SaldoPorCobrarTablaDinamicaSheet;
+use App\Exports\Support\TablaDinamicaXlsx;
+use App\Livewire\Reports\SaldoPorCobrarReport;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
+use Maatwebsite\Excel\Excel as Formato;
+use Maatwebsite\Excel\Facades\Excel;
 
 class SaldoPorCobrarExport implements WithMultipleSheets
 {
@@ -15,8 +20,62 @@ class SaldoPorCobrarExport implements WithMultipleSheets
         public Collection $porFraccionamiento,
         public array $totales,
         public Collection $contratos,
-        public array $pivote,
+        public Collection $porMes,
     ) {}
+
+    /** Campos de la hoja Datos, de donde lee la tabla dinámica. */
+    public const CAMPOS = ['FRACCIONAMIENTO', 'AÑO', 'MES', 'CUOTAS', 'POR_COBRAR'];
+
+    /**
+     * El archivo listo para descargar: lo que arma Laravel Excel más la
+     * tabla dinámica (fraccionamientos en renglones, años y meses en
+     * columnas; solo el año en curso abierto).
+     */
+    public function contenido(): string
+    {
+        $anios = array_unique(array_column($this->registros(), 1));
+
+        return TablaDinamicaXlsx::agregar(
+            xlsx: Excel::raw($this, Formato::XLSX),
+            hojaDatos: SaldoPorCobrarDatosSheet::NOMBRE,
+            campos: self::CAMPOS,
+            registros: $this->registros(),
+            hojaTabla: SaldoPorCobrarTablaDinamicaSheet::NOMBRE,
+            celda: SaldoPorCobrarTablaDinamicaSheet::CELDA,
+            renglones: [0],
+            columnas: [1, 2],
+            valores: 4,
+            nombreValores: 'Por cobrar',
+            orden: [
+                0 => $this->porFraccionamiento->pluck('nombre')->all(),
+                1 => collect($anios)->sort()->values()->all(),
+                2 => array_values(array_map([self::class, 'mes'], array_keys(SaldoPorCobrarReport::MESES))),
+            ],
+            cerrados: [1 => array_values(array_diff($anios, [(int) now()->year]))],
+        );
+    }
+
+    /**
+     * Un registro por fraccionamiento y mes, ordenado por año y mes.
+     *
+     * @return array<int, array{0: string, 1: int, 2: string, 3: int, 4: float}>
+     */
+    public function registros(): array
+    {
+        return $this->porMes
+            ->map(function (object $fila) {
+                [$anio, $mes] = array_map('intval', explode('-', (string) $fila->periodo));
+
+                return [(string) $fila->nombre, $anio, self::mes($mes), (int) $fila->cuotas, round((float) $fila->total, 2)];
+            })
+            ->values()
+            ->all();
+    }
+
+    private static function mes(int $mes): string
+    {
+        return mb_strtoupper(mb_substr(SaldoPorCobrarReport::MESES[$mes], 0, 3));
+    }
 
     public function sheets(): array
     {
@@ -72,14 +131,7 @@ class SaldoPorCobrarExport implements WithMultipleSheets
                 anchos: ['A' => 30, 'B' => 12, 'C' => 18, 'D' => 16, 'E' => 18, 'F' => 18, 'G' => 20, 'H' => 14],
                 ultimaEsTotal: true,
             ),
-            new SaldoPorCobrarPivoteSheet(
-                titulo: $this->titulo,
-                pivote: $this->pivote,
-                porFraccionamiento: $this->porFraccionamiento,
-                total: $this->totales['total'],
-                anioAbierto: (int) now()->year,
-                mesActual: now()->format('Y-m'),
-            ),
+            new SaldoPorCobrarTablaDinamicaSheet($this->titulo),
             new SaldoPorCobrarSheet(
                 nombre: 'Por contrato',
                 titulo: $this->titulo,
@@ -88,6 +140,7 @@ class SaldoPorCobrarExport implements WithMultipleSheets
                 columnasDinero: ['K', 'L', 'M'],
                 anchos: ['A' => 24, 'B' => 10, 'C' => 10, 'D' => 16, 'E' => 34, 'F' => 16, 'G' => 12, 'H' => 18, 'I' => 16, 'J' => 13, 'K' => 16, 'L' => 16, 'M' => 18, 'N' => 13],
             ),
+            new SaldoPorCobrarDatosSheet(self::CAMPOS, $this->registros()),
         ];
     }
 

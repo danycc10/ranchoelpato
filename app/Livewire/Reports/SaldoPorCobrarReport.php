@@ -11,7 +11,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Url;
 use Livewire\Component;
-use Maatwebsite\Excel\Facades\Excel;
 
 /**
  * Cuánto falta por recibir de cada fraccionamiento: lo que queda sin pagar de
@@ -305,15 +304,20 @@ class SaldoPorCobrarReport extends Component
 
     public function exportExcel()
     {
-        return Excel::download(
-            new SaldoPorCobrarExport(
-                titulo: $this->titulo,
-                porFraccionamiento: $this->porFraccionamiento,
-                totales: $this->totales,
-                contratos: $this->porContrato(),
-                pivote: $this->pivote,
-            ),
-            'por_cobrar_'.now()->format('Y-m-d_H-i').'.xlsx'
+        $contenido = (new SaldoPorCobrarExport(
+            titulo: $this->titulo,
+            porFraccionamiento: $this->porFraccionamiento,
+            totales: $this->totales,
+            contratos: $this->porContrato(),
+            porMes: $this->porMes(porFraccionamiento: true),
+        ))->contenido();
+
+        return response()->streamDownload(
+            function () use ($contenido) {
+                echo $contenido;
+            },
+            'por_cobrar_'.now()->format('Y-m-d_H-i').'.xlsx',
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
         );
     }
 
