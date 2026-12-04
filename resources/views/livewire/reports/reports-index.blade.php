@@ -39,6 +39,14 @@
             </div>
         </a>
 
+        <a href="{{ route('reportes.por.cobrar') }}"
+           class="block rounded-2xl border p-5 bg-white hover:bg-gray-50 transition">
+            <div class="text-lg font-bold">Por cobrar por fraccionamiento</div>
+            <div class="text-gray-600 mt-1">
+                Cuánto falta por recibir de cada fraccionamiento: lo vencido y lo por vencer, con el detalle por contrato.
+            </div>
+        </a>
+
         @can('reportes.carga_trabajo')
             <a href="{{ route('reportes.carga.trabajo') }}"
                class="block rounded-2xl border p-5 bg-white hover:bg-gray-50 transition">

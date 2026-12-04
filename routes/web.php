@@ -61,6 +61,7 @@ use App\Livewire\Reports\DailyReceiptsReport;
 use App\Livewire\Reports\EarlyPayersReport;
 use App\Livewire\Reports\MonthlyIncomeReport;
 use App\Livewire\Reports\ReportsIndex;
+use App\Livewire\Reports\SaldoPorCobrarReport;
 use App\Livewire\Reports\WorkloadReport;
 use Illuminate\Support\Facades\Route;
 
@@ -117,6 +118,9 @@ Route::middleware(['auth', 'verified', 'permission:reportes.ver'])->group(functi
 
         Route::get('/adelanta-y-gana', AdelantaYGanaReport::class)
             ->name('adelanta.y.gana');
+
+        Route::get('/por-cobrar', SaldoPorCobrarReport::class)
+            ->name('por.cobrar');
 
         Route::get('/carga-trabajo', WorkloadReport::class)
             ->name('carga.trabajo')
